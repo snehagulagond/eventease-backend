@@ -53,6 +53,11 @@ class CategoryResponse(BaseModel):
     description:str|None=None
     model_config=ConfigDict(from_attributes=True)
 
-
+class RegistrationResponse(BaseModel):
+    id:int
+    user_id:int
+    event_id:int
+    status:str
+    model_config=ConfigDict(from_attributes=True)
 
 

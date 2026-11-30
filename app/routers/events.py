@@ -52,6 +52,33 @@ def get_all_events(search:str=None,location:str=None,category_id:int=None,status
    
     return events
 
+
+@router.get("/my", response_model=List[EventResponse], status_code=status.HTTP_200_OK)
+def get_organizers_event(search: str = None,location: str = None,category_id: int = None,
+    status: str = None,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(10, ge=1, le=100),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role("organizer"))):
+    query = db.query(Event).filter(Event.organizer_id == current_user.id)
+
+    if search:
+        query = query.filter(Event.title.ilike(f"%{search}%"))
+
+    if location:
+        query = query.filter(Event.location.ilike(f"%{location}%"))
+
+    if category_id is not None:
+        query = query.filter(Event.category_id == category_id)
+
+    if status:
+        query = query.filter(Event.status == status.lower())
+
+    events = query.offset(skip).limit(limit).all()
+
+    return events
+
+
 @router.get("/{event_id}",response_model=EventResponse,status_code=status.HTTP_200_OK)
 def get_event(event_id:int,db:Session=Depends(get_db)):
     event=db.query(Event).filter(Event.id==event_id).with_for_update().first()
@@ -67,11 +94,25 @@ def update_event(event_id:int,event:EventCreate,db:Session=Depends(get_db),curre
     if current_user.role!="admin" and existing_event.organizer_id!=current_user.id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,detail="You are not the organizer of this event")
 
+    active_registrations=db.query(Registration).filter(Registration.event_id==event_id,Registration.status=="registered").count()
+    if event.capacity<active_registrations:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,detail="Capacity cannot be less than active registrations")
+
+    if existing_event.status in ["cancelled", "completed"]:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,detail="Cannot update a cancelled or completed event")
+    if event.date<datetime.now():
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,detail="Cannot update the event after the event has started")
+    category = db.query(Category).filter(Category.id == event.category_id).first()
+
+    if not category:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,detail="Event date must be in the future")
+
     existing_event.title=event.title
     existing_event.description=event.description
     existing_event.date=event.date
     existing_event.location=event.location
     existing_event.capacity=event.capacity
+    existing_event.category_id=event.category_id
     db.commit()
     db.refresh(existing_event)
     return existing_event
@@ -128,3 +169,23 @@ def event_registrations(event_id:int,db:Session=Depends(get_db),current_user:Use
     registrations = db.query(Registration).filter(Registration.event_id == event_id).all()
 
     return registrations
+
+@router.get("/my/stats", status_code=status.HTTP_200_OK)
+def get_event_statistics(db: Session = Depends(get_db),current_user: User = Depends(require_role("organizer"))):
+
+    query = db.query(Event).filter(Event.organizer_id == current_user.id)
+
+    total_events = query.count()
+    upcoming_events = query.filter( Event.status == "upcoming").count()
+    cancelled_events = query.filter(Event.status == "cancelled").count()
+    completed_events = query.filter(Event.status == "completed").count()
+
+    total_registrations = db.query(Registration).join(Event).filter(Event.organizer_id == current_user.id,Registration.status == "registered").count()
+
+    return {
+        "total_events": total_events,
+        "upcoming_events": upcoming_events,
+        "cancelled_events": cancelled_events,
+        "completed_events": completed_events,
+        "total_registrations": total_registrations
+    }
