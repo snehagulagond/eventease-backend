@@ -1,5 +1,6 @@
 from pydantic import BaseModel,ConfigDict,Field
 from datetime import datetime
+from typing import Optional
 
 class UserCreate(BaseModel):
     name:str
@@ -59,5 +60,20 @@ class RegistrationResponse(BaseModel):
     event_id:int
     status:str
     model_config=ConfigDict(from_attributes=True)
+
+class ReviewCreate(BaseModel):
+    rating: int = Field(ge=1, le=5)
+    comment: Optional[str] = None
+
+
+class ReviewResponse(BaseModel):
+    id: int
+    user_id: int
+    event_id: int
+    rating: int
+    comment: Optional[str]
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
 
 

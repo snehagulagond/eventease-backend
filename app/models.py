@@ -1,8 +1,9 @@
 from .database import Base
-from sqlalchemy import Column,Integer,String,Boolean,ForeignKey,DateTime,UniqueConstraint
+from sqlalchemy import Column,Integer,String,Boolean,ForeignKey,DateTime,UniqueConstraint,Text,CheckConstraint
 from sqlalchemy.sql.expression import text
-from sqlalchemy.sql.sqltypes import TIMESTAMP
+from sqlalchemy.sql.sqltypes import TIMESTAMP,Boolean,DateTime
 from enum import Enum
+from datetime import datetime
 
 class UserRole(str,Enum):
     ADMIN="admin"
@@ -42,9 +43,27 @@ class Registration(Base):
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     event_id = Column(Integer, ForeignKey("events.id", ondelete="CASCADE"), nullable=False)
     status = Column(String, nullable=False, server_default="registered")
+    is_checked_in = Column(Boolean, default=False, nullable=False)
+    checked_in_at = Column(DateTime, nullable=True)
 
 class Category(Base):
     __tablename__="categories"
     id=Column(Integer,primary_key=True,nullable=False)
     name=Column(String,nullable=False,unique=True)
     description=Column(String,nullable=True)
+
+
+class Review(Base):
+    __tablename__ = "reviews"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    event_id = Column(Integer, ForeignKey("events.id"), nullable=False)
+    rating = Column(Integer, nullable=False)
+    comment = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    
+    __table_args__ = (
+        UniqueConstraint("user_id", "event_id", name="unique_user_event_review"),
+        CheckConstraint("rating >= 1 AND rating <= 5", name="check_review_rating"),
+    )

@@ -100,12 +100,12 @@ def update_event(event_id:int,event:EventCreate,db:Session=Depends(get_db),curre
 
     if existing_event.status in ["cancelled", "completed"]:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT,detail="Cannot update a cancelled or completed event")
-    if event.date<datetime.now():
+    if event.date < datetime.now(timezone.utc):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,detail="Cannot update the event after the event has started")
     category = db.query(Category).filter(Category.id == event.category_id).first()
 
     if not category:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,detail="Event date must be in the future")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,detail="Category not found ")
 
     existing_event.title=event.title
     existing_event.description=event.description
@@ -188,4 +188,73 @@ def get_event_statistics(db: Session = Depends(get_db),current_user: User = Depe
         "cancelled_events": cancelled_events,
         "completed_events": completed_events,
         "total_registrations": total_registrations
+    }
+
+
+@router.patch("/{event_id}/registrations/{registration_id}/check-in",status_code=status.HTTP_200_OK)
+def check_in_attendee(event_id: int,registration_id: int,db: Session = Depends(get_db),current_user: User = Depends(get_current_user)):
+    existing_event = db.query(Event).filter(Event.id == event_id).first()
+
+    if not existing_event:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,detail="Event not found")
+
+    if current_user.role != "admin" and existing_event.organizer_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,detail="You are not allowed to check in attendees" )
+
+    if existing_event.status in ["cancelled", "completed"]:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,detail="Cannot check in attendees for this event" )
+
+    registration = db.query(Registration).filter(Registration.id == registration_id, Registration.event_id == event_id).first()
+
+    if not registration:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,detail="Registration not found" )
+
+    if registration.status != "registered":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,detail="Registration is not active" )
+
+    if registration.is_checked_in:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Attendee already checked in" )
+
+    registration.is_checked_in = True
+    registration.checked_in_at = datetime.now(timezone.utc)
+
+    db.commit()
+
+    return {"message": "Attendee checked in successfully"}
+
+
+@router.get("/{event_id}/attendance-stats", status_code=status.HTTP_200_OK)
+def attendance_stats(event_id: int,db: Session = Depends(get_db),current_user: User = Depends(get_current_user)):
+    existing_event = db.query(Event).filter(Event.id == event_id).first()
+
+    if not existing_event:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,detail="Event not found")
+
+    if current_user.role != "admin" and existing_event.organizer_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You are not allowed to view attendance statistics"
+        )
+
+    active_registrations = db.query(Registration).filter(Registration.event_id == event_id,Registration.status == "registered").count()
+
+    checked_in_attendees = db.query(Registration).filter(
+        Registration.event_id == event_id,
+        Registration.status == "registered",
+        Registration.is_checked_in == True
+    ).count()
+
+    not_checked_in = active_registrations - checked_in_attendees
+
+    attendance_percentage = (
+        (checked_in_attendees / active_registrations) * 100
+        if active_registrations > 0 else 0.0
+    )
+
+    return {
+        "event_id": event_id,
+        "total_registrations": active_registrations,
+        "checked_in": checked_in_attendees,
+        "not_checked_in": not_checked_in,
+        "attendance_percentage": round(attendance_percentage, 2)
     }
