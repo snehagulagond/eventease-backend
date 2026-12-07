@@ -5,6 +5,9 @@ from dotenv import load_dotenv
 import os
 from fastapi.security import OAuth2PasswordBearer
 from fastapi import Depends, HTTPException, status
+import secrets
+import hashlib
+from datetime import datetime,timedelta
 
 
 load_dotenv()
@@ -59,3 +62,12 @@ def create_access_token(data: dict) -> str:
     )
 
     return encoded_jwt
+
+def generate_verification_token():
+    token=secrets.token_urlsafe(32)
+    token_hash=hashlib.sha256(token.encode()).hexdigest()
+    expires_at=datetime.utcnow() + timedelta(minutes=30)
+    return token,token_hash,expires_at
+
+def hash_verification_token(token: str):
+    return hashlib.sha256(token.encode()).hexdigest()

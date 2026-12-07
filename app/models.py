@@ -11,8 +11,6 @@ class UserRole(str,Enum):
     ATTENDEE="attendee"
 
 
-
-
 class User(Base):
     __tablename__="users"
     id=Column(Integer,primary_key=True,nullable=False)
@@ -21,6 +19,7 @@ class User(Base):
     password=Column(String,nullable=False)
     role=Column(String,nullable=False,server_default='attendee')
     created_at=Column(TIMESTAMP(timezone=True),nullable=False,server_default=text('now()'))
+    is_verified = Column(Boolean, default=False, nullable=False)
 
 class Event(Base):
     __tablename__="events"
@@ -67,3 +66,21 @@ class Review(Base):
         UniqueConstraint("user_id", "event_id", name="unique_user_event_review"),
         CheckConstraint("rating >= 1 AND rating <= 5", name="check_review_rating"),
     )
+
+
+class EmailVerificationToken(Base):
+    __tablename__ = "email_verification_tokens"
+
+    id = Column(Integer, primary_key=True, index=True)
+
+    user_id = Column(
+        Integer,
+        ForeignKey("users.id"),
+        unique=True,
+        nullable=False
+    )
+
+    token_hash = Column(String, unique=True, nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    used_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
